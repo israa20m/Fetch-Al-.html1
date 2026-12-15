@@ -1,0 +1,219 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>تطبيق الطقس</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; font-family: "Segoe UI", Tahoma, sans-serif; }
+  body {
+    background: linear-gradient(135deg, #4facfe, #00f2fe);
+    min-height: 100vh; display: flex; justify-content: center;
+    align-items: flex-start; padding: 30px 20px;
+  }
+  .container {
+    background: #fff; width: 100%; max-width: 500px;
+    border-radius: 16px; padding: 25px;
+    box-shadow: 0 10px 30px rgba(0,0,0,0.2);
+  }
+  h1 { text-align: center; color: #333; margin-bottom: 5px; }
+  .subtitle { text-align: center; color: #888; font-size: 13px; margin-bottom: 20px; }
+
+  .search-box { display: flex; gap: 8px; margin-bottom: 15px; }
+  #cityInput {
+    flex: 1; padding: 12px; border: 2px solid #ddd;
+    border-radius: 8px; font-size: 15px; outline: none;
+  }
+  #cityInput:focus { border-color: #4facfe; }
+  #searchBtn {
+    padding: 12px 20px; background: #4facfe; color: #fff;
+    border: none; border-radius: 8px; cursor: pointer;
+    font-size: 15px; font-weight: bold; transition: 0.3s;
+  }
+  #searchBtn:hover { background: #2f8fe0; }
+
+  #status {
+    text-align: center; color: #888; font-size: 14px; margin: 10px 0;
+    min-height: 20px;
+  }
+
+  .weather-card {
+    display: none;
+    background: linear-gradient(135deg, #667eea, #764ba2);
+    color: #fff; border-radius: 12px; padding: 20px;
+    text-align: center; margin-bottom: 20px;
+  }
+  .weather-card.show { display: block; }
+  .weather-card .city-name { font-size: 22px; font-weight: bold; }
+  .weather-card .country { font-size: 13px; opacity: 0.8; margin-bottom: 10px; }
+  .weather-card .temp { font-size: 48px; font-weight: bold; }
+  .weather-card .desc { font-size: 16px; text-transform: capitalize; }
+  .weather-card .extra {
+    display: flex; justify-content: space-around; margin-top: 15px;
+    font-size: 13px; border-top: 1px solid rgba(255,255,255,0.3); padding-top: 10px;
+  }
+  .weather-card .extra span { display: block; font-size: 11px; opacity: 0.8; }
+
+  .recent-title { font-size: 15px; color: #555; margin-bottom: 10px; font-weight: bold; }
+  .recent-list { list-style: none; display: flex; flex-wrap: wrap; gap: 8px; }
+  .recent-list li {
+    background: #eef3ff; color: #4facfe; padding: 8px 14px;
+    border-radius: 20px; cursor: pointer; font-size: 13px; transition: 0.3s;
+  }
+  .recent-list li:hover { background: #4facfe; color: #fff; }
+  .recent-list .empty { background: none; color: #aaa; cursor: default; }
+  .clear-recent {
+    display: block; margin-top: 12px; background: none; border: none;
+    color: #ff4d4d; cursor: pointer; font-size: 13px; text-decoration: underline;
+  }
+</style>
+</head>
+<body>
+<div class="container">
+  <h1>تطبيق الطقس</h1>
+  <p class="subtitle">الأسبوع 10 - Fetch API و localStorage</p>
+
+  <div class="search-box">
+    <input type="text" id="cityInput" placeholder="اكتب اسم المدينة (مثلًا: London أو Gaza أو Tokyo)..." />
+    <button id="searchBtn">بحث</button>
+  </div>
+
+  <p id="status"></p>
+
+  <div class="weather-card" id="weatherCard">
+    <div class="city-name" id="wCity"></div>
+    <div class="country" id="wCountry"></div>
+    <div class="temp" id="wTemp"></div>
+    <div class="desc" id="wDesc"></div>
+    <div class="extra">
+      <div>الرطوبة <span id="wHumidity"></span></div>
+      <div>الرياح <span id="wWind"></span></div>
+      <div>الإحساس <span id="wFeels"></span></div>
+    </div>
+  </div>
+
+  <div class="recent-title">عمليات البحث الأخيرة</div>
+  <ul class="recent-list" id="recentList"></ul>
+  <button class="clear-recent" id="clearRecent">مسح السجل</button>
+</div>
+
+<script>
+  // ملاحظة: سنستخدم Open-Meteo (مجاني بدون API key)
+  const cityInput   = document.getElementById("cityInput");
+  const searchBtn   = document.getElementById("searchBtn");
+  const status      = document.getElementById("status");
+  const weatherCard = document.getElementById("weatherCard");
+  const recentList  = document.getElementById("recentList");
+  const clearRecent = document.getElementById("clearRecent");
+
+  const STORAGE_KEY = "recentSearches";
+  let recentSearches = JSON.parse(localStorage.getItem(STORAGE_KEY)) || [];
+
+  // وصف حالات الطقس (رموز Open-Meteo)
+  const weatherCodes = {
+    0: "سماء صافية", 1: "صافٍ غالبًا", 2: "غائم جزئيًا", 3: "غائم",
+    45: "ضباب", 48: "ضباب متجمد",
+    51: "رذاذ خفيف", 53: "رذاذ متوسط", 55: "رذاذ كثيف",
+    61: "مطر خفيف", 63: "مطر متوسط", 65: "مطر غزير",
+    71: "ثلج خفيف", 73: "ثلج متوسط", 75: "ثلج كثيف",
+    80: "زخات مطر خفيفة", 81: "زخات مطر متوسطة", 82: "زخات مطر غزيرة",
+    95: "عاصفة رعدية", 96: "عاصفة مع برد", 99: "عاصفة شديدة مع برد"
+  };
+
+  // ===== 1. البحث عن المدينة =====
+  async function searchCity(city) {
+    const query = city.trim();
+    if (!query) { status.textContent = "الرجاء كتابة اسم المدينة!"; return; }
+
+    status.textContent = "جارٍ البحث...";
+    weatherCard.classList.remove("show");
+
+    try {
+      // الخطوة 1: تحويل اسم المدينة لإحداثيات (Geocoding)
+      const geoUrl = `https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(query)}&count=1&language=ar&format=json`;
+      const geoRes = await fetch(geoUrl);
+      const geoData = await geoRes.json();
+
+      if (!geoData.results || geoData.results.length === 0) {
+        status.textContent = "لم يتم العثور على المدينة، جرب اسمًا آخر.";
+        return;
+      }
+
+      const place = geoData.results[0];
+      const { latitude, longitude, name, country } = place;
+
+      // الخطوة 2: جلب الطقس
+      const weatherUrl = `https://api.open-meteo.com/v1/forecast?latitude=${latitude}&longitude=${longitude}&current=temperature_2m,relative_humidity_2m,apparent_temperature,weather_code,wind_speed_10m&timezone=auto`;
+      const wRes = await fetch(weatherUrl);
+      const wData = await wRes.json();
+      const cur = wData.current;
+
+      // عرض البيانات
+      document.getElementById("wCity").textContent = name;
+      document.getElementById("wCountry").textContent = country || "";
+      document.getElementById("wTemp").textContent = `${Math.round(cur.temperature_2m)}°C`;
+      document.getElementById("wDesc").textContent = weatherCodes[cur.weather_code] || "غير معروف";
+      document.getElementById("wHumidity").textContent = `${cur.relative_humidity_2m}%`;
+      document.getElementById("wWind").textContent = `${cur.wind_speed_10m} كم/س`;
+      document.getElementById("wFeels").textContent = `${Math.round(cur.apparent_temperature)}°C`;
+
+      weatherCard.classList.add("show");
+      status.textContent = "";
+
+      // حفظ في السجل
+      saveRecent(name);
+    } catch (err) {
+      status.textContent = "حدث خطأ في الاتصال، حاول مجددًا.";
+      console.error(err);
+    }
+  }
+
+  // ===== 2. حفظ البحث في localStorage =====
+  function saveRecent(city) {
+    recentSearches = recentSearches.filter(c => c.toLowerCase() !== city.toLowerCase());
+    recentSearches.unshift(city);
+    recentSearches = recentSearches.slice(0, 6); // آخر 6 مدن
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(recentSearches));
+    renderRecent();
+  }
+
+  // ===== 3. عرض عمليات البحث الأخيرة =====
+  function renderRecent() {
+    recentList.innerHTML = "";
+    if (recentSearches.length === 0) {
+      const li = document.createElement("li");
+      li.className = "empty";
+      li.textContent = "لا يوجد سجل بعد";
+      recentList.appendChild(li);
+      return;
+    }
+    recentSearches.forEach(city => {
+      const li = document.createElement("li");
+      li.textContent = city;
+      li.addEventListener("click", () => {
+        cityInput.value = city;
+        searchCity(city);
+      });
+      recentList.appendChild(li);
+    });
+  }
+
+  // ===== 4. مسح السجل =====
+  function clearAllRecent() {
+    recentSearches = [];
+    localStorage.removeItem(STORAGE_KEY);
+    renderRecent();
+  }
+
+  // ===== 5. الأحداث =====
+  searchBtn.addEventListener("click", () => searchCity(cityInput.value));
+  cityInput.addEventListener("keypress", e => {
+    if (e.key === "Enter") searchCity(cityInput.value);
+  });
+  clearRecent.addEventListener("click", clearAllRecent);
+
+  // عرض أولي
+  renderRecent();
+</script>
+</body>
+</html>
